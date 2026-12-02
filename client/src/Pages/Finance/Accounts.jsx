@@ -76,6 +76,100 @@ export default function Accounts() {
     return false;
   };
 
+  const parseSaleItems = (rawItems) => {
+    if (Array.isArray(rawItems)) return rawItems;
+    if (typeof rawItems === 'string' && rawItems.trim()) {
+      try {
+        const parsed = JSON.parse(rawItems);
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (e) {
+        return [];
+      }
+    }
+    return [];
+  };
+
+  const formatSaleItemLabel = (item) => {
+    const brand = (item.brand && item.brand !== 'undefined') ? String(item.brand).trim() : '';
+    const name = String(item.name || item.product_name || 'Item').trim();
+    const qty = item.qty ?? item.quantity ?? 0;
+    const fullName = brand && !name.toLowerCase().includes(brand.toLowerCase()) ? `${brand} ${name}` : name;
+    return `${fullName} (x${qty})`;
+  };
+
+  const extractPaymentReference = (paymentType, account) => {
+    const pt = String(paymentType || '').trim();
+    if (!pt) return '';
+    if (pt.toLowerCase().includes('adjustment')) return pt;
+
+    const unwrapParens = (str) => {
+      const s = str.trim();
+      if (s.startsWith('(') && s.endsWith(')')) {
+        return s.slice(1, -1).trim();
+      }
+      return s;
+    };
+
+    // Pattern 1: "... (****1234) (User Reference)"
+    const afterDigitsMatch = pt.match(/\(\*{4}\d+\)\s*\((.+)\)\s*$/);
+    if (afterDigitsMatch && afterDigitsMatch[1]?.trim()) {
+      return afterDigitsMatch[1].trim();
+    }
+
+    let rest = pt.replace(/^bank\s*-\s*/i, '').trim();
+
+    // Pattern 2: Cash / Cheque / Credit with optional "(User Reference)"
+    const cashMatch = rest.match(/^(?:cash\s+account|cash|cheque|credit)\s*\((.+)\)\s*$/i);
+    if (cashMatch && cashMatch[1]?.trim()) {
+      return cashMatch[1].trim();
+    }
+
+    // Pattern 3: Matches selected account's bank name prefix (even when bank_name contains parentheses)
+    const bankName = (account?.bank_name || '').trim();
+    if (bankName && rest.toLowerCase().startsWith(bankName.toLowerCase())) {
+      let tail = rest.slice(bankName.length).trim();
+      tail = tail.replace(/^\(\*{4}\d+\)\s*/, '').trim();
+      if (tail) {
+        const unwrapped = unwrapParens(tail);
+        if (unwrapped && !/^\*+\d+$/.test(unwrapped)) {
+          return unwrapped;
+        }
+      }
+      return '';
+    }
+
+    // Pattern 4: Fallback — remove masked digits and extract trailing "(note)" if not part of bank name
+    const withoutDigits = rest.replace(/\(\*{4}\d+\)/g, '').trim();
+    const trailingMatch = withoutDigits.match(/\(([^()]+)\)\s*$/);
+    if (trailingMatch && trailingMatch[1]?.trim()) {
+      const candidate = trailingMatch[1].trim();
+      if (!bankName.toLowerCase().includes(candidate.toLowerCase()) && !/^\*+\d+$/.test(candidate)) {
+        return candidate;
+      }
+    }
+
+    return '';
+  };
+
+  const cleanExpenseNote = (rawNote) => {
+    if (!rawNote) return '';
+    const str = String(rawNote).trim();
+    if (!str) return '';
+    if (str.startsWith('{') && str.endsWith('}')) {
+      try {
+        const parsed = JSON.parse(str);
+        if (parsed && typeof parsed === 'object') {
+          return parsed.vehicle_number ? `Vehicle: ${parsed.vehicle_number}` : '';
+        }
+      } catch (e) { }
+    }
+    const bankPrefixMatch = str.match(/^(?:Recipient|Admin) Bank: [^)]+\)\.\s*(.*)$/is);
+    if (bankPrefixMatch) {
+      return bankPrefixMatch[1].trim();
+    }
+    return str;
+  };
+
   // State for bank accounts
   const [accounts, setAccounts] = useState([]);
   const [form, setForm] = useState({ bank_name: "", account_title: "", account_number: "", opening_balance: "" });
@@ -1003,26 +1097,35 @@ export default function Accounts() {
     const expensesSource = selectedLedgerAccount?.module_type === 'Admin Recipient' ? generalExpenses : filteredGeneralExpenses;
 
     return [
-      ...filteredSales,
-      ...filteredSupplierPayments.map(p => ({ ...p, isExpense: true, customer_name: p.supplier_name || 'Supplier', amount: p.paid_amount, created_at: p.created_at || p.purchase_date })),
+      ...filteredSales.map(s => ({ ...s, txType: 'sale' })),
+      ...filteredSupplierPayments.map(p => ({ ...p, txType: 'supplier_payment', isExpense: true, customer_name: p.supplier_name || 'Supplier', amount: p.paid_amount, created_at: p.created_at || p.purchase_date })),
       ...filteredSupplierPayments.filter(p => parseFloat(p.delivery_charges) > 0).map(p => ({
-        ...p, isExpense: true, isTransportFare: true, amount: p.delivery_charges, payment_type: p.fare_payment_type || 'Cash',
-        created_at: p.created_at || p.purchase_date, isTransportFare: true
+        ...p, txType: 'transport_fare', isExpense: true, isTransportFare: true, amount: p.delivery_charges, payment_type: p.fare_payment_type || 'Cash',
+        created_at: p.created_at || p.purchase_date
       })),
       ...expensesSource.filter(e => e.expense_type !== 'Sale Return' && e.expense_type !== 'Sale Return Refund').map(e => {
         if (e.expense_type === 'Admin Payment' || e.expense_type === 'Transfer In') {
           return {
             ...e,
+            txType: e.expense_type === 'Transfer In' ? 'transfer_in' : 'admin_payment',
             isExpense: false,
             isIncome: true,
-            customer_name: e.description || `Received Transfer`,
+            customer_name: e.description || e.title || (e.expense_type === 'Transfer In' ? 'Received Transfer' : 'Received Admin Payment'),
             created_at: e.created_at || e.expense_date
           };
         }
+        const txType = e.expense_type === 'Transfer Out'
+          ? 'transfer_out'
+          : (e.expense_type === 'Galla Closeout' ? 'galla_closeout' : 'general_expense');
         return {
           ...e,
+          txType,
           isExpense: true,
-          customer_name: e.expense_type === 'Transfer Out' ? (e.description || 'Sent Transfer') : `General Expense: ${e.title || e.description || 'Office Expense'}`,
+          customer_name: e.expense_type === 'Transfer Out'
+            ? (e.description || e.title || 'Sent Transfer')
+            : (e.expense_type === 'Galla Closeout'
+              ? (e.description || e.title || 'Galla Closeout')
+              : `General Expense: ${e.title || e.description || 'Office Expense'}`),
           created_at: e.created_at || e.expense_date
         };
       }),
@@ -1032,6 +1135,7 @@ export default function Accounts() {
           const isExpenseType = s.transaction_type !== 'Advance Returned';
           return {
             ...s,
+            txType: 'salary',
             isExpense: isExpenseType,
             isIncome: !isExpenseType,
             customer_name: `Salary: ${s.employee_name}${s.transaction_type ? ` (${s.transaction_type})` : ''}`,
@@ -1041,14 +1145,15 @@ export default function Accounts() {
         }),
       ...filteredRents.map(r => ({
         ...r,
+        txType: 'rent',
         isExpense: r.rent_type !== 'Received',
         isIncome: r.rent_type === 'Received',
         customer_name: `Rent: ${r.property_name}`,
         payment_type: r.payment_type || 'Cash',
         created_at: r.created_at || r.rent_date
       })),
-      ...filteredOtherExpenses.map(o => ({ ...o, isExpense: true, customer_name: `Other: ${o.title}`, payment_type: o.payment_method, created_at: o.created_at || o.date })),
-      ...filteredInvestments.map(i => ({ ...i, isIncome: true, customer_name: `Invest: ${i.investor}`, payment_type: 'Cash', created_at: i.created_at || i.date }))
+      ...filteredOtherExpenses.map(o => ({ ...o, txType: 'other_expense', isExpense: true, customer_name: `Other: ${o.title}`, payment_type: o.payment_method, created_at: o.created_at || o.date })),
+      ...filteredInvestments.map(i => ({ ...i, txType: 'investment', isIncome: true, customer_name: `Invest: ${i.investor}`, payment_type: 'Cash', created_at: i.created_at || i.date }))
     ].map(s => {
       if (selectedLedgerAccount?.module_type === 'Admin Recipient') {
         const isDefault = selectedLedgerAccount.id === 'admin-bank-default' || selectedLedgerAccount.isDefaultAdmin;
@@ -1714,27 +1819,139 @@ export default function Accounts() {
             )} sortable />
             <Column header="Details/Items" body={s => {
               const text = s.customer_name || '';
+              const txType = s.txType;
+              const cleanedNote = cleanExpenseNote(s.notes);
+
+              if (txType === 'transport_fare' || s.isTransportFare) {
+                return (
+                  <div style={{ fontSize: '0.85rem', color: '#0369a1', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word' }}>
+                    🚛 Transport Fare{s.vehicle_number ? ` — ${s.vehicle_number}` : ' for Stock'}
+                  </div>
+                );
+              }
+
+              if (txType === 'salary' || text.startsWith('Salary:')) {
+                const label = `${s.transaction_type || 'Salary'}${s.month ? ` (${s.month})` : ''}`;
+                return (
+                  <div style={{ fontSize: '0.85rem', color: '#b45309', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word' }}>
+                    💼 {label}{cleanedNote ? ` — ${cleanedNote}` : ''}
+                  </div>
+                );
+              }
+
+              if (txType === 'rent' || text.startsWith('Rent:')) {
+                const label = `Rent ${s.rent_type === 'Received' ? 'Received' : 'Paid'}${s.rent_month ? ` (${s.rent_month})` : ''}`;
+                return (
+                  <div style={{ fontSize: '0.85rem', color: '#7c3aed', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word' }}>
+                    🏠 {label}{cleanedNote ? ` — ${cleanedNote}` : ''}
+                  </div>
+                );
+              }
+
+              if (txType === 'other_expense' || text.startsWith('Other:')) {
+                const base = s.title || text.replace('Other: ', '');
+                return (
+                  <div style={{ fontSize: '0.85rem', color: '#475569', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word' }}>
+                    💸 {s.category ? `${s.category}: ` : ''}{base}{cleanedNote ? ` — ${cleanedNote}` : ''}
+                  </div>
+                );
+              }
+
+              if (txType === 'transfer_in') {
+                return (
+                  <div style={{ fontSize: '0.85rem', color: '#0284c7', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word' }}>
+                    🔄 {s.title || s.description || 'Transfer In'}{cleanedNote && cleanedNote.toLowerCase() !== 'internal transfer.' ? ` — ${cleanedNote}` : ''}
+                  </div>
+                );
+              }
+
+              if (txType === 'transfer_out') {
+                return (
+                  <div style={{ fontSize: '0.85rem', color: '#ea580c', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word' }}>
+                    🔄 {s.title || s.description || 'Transfer Out'}{cleanedNote && cleanedNote.toLowerCase() !== 'internal transfer.' ? ` — ${cleanedNote}` : ''}
+                  </div>
+                );
+              }
+
+              if (txType === 'admin_payment') {
+                return (
+                  <div style={{ fontSize: '0.85rem', color: '#0f766e', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word' }}>
+                    🏦 Admin Payment{cleanedNote ? ` — ${cleanedNote}` : ''}
+                  </div>
+                );
+              }
+
+              if (txType === 'galla_closeout') {
+                return (
+                  <div style={{ fontSize: '0.85rem', color: '#b45309', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word' }}>
+                    🔒 Galla Closeout{cleanedNote ? ` — ${cleanedNote}` : ''}
+                  </div>
+                );
+              }
+
+              if (txType === 'general_expense' || text.startsWith('General Expense:')) {
+                const titleText = s.title || s.description || text.replace('General Expense: ', '');
+                const detailText = cleanedNote && cleanedNote.toLowerCase() !== titleText.toLowerCase()
+                  ? `${titleText} — ${cleanedNote}`
+                  : titleText;
+                return (
+                  <div style={{ fontSize: '0.85rem', color: '#db2777', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word' }}>
+                    💸 {s.category ? `${s.category}: ` : ''}{detailText}
+                  </div>
+                );
+              }
+
+              if (txType === 'supplier_payment' || s.isExpense) {
+                const supDetail = (s.notes || s.vehicle_number || '').trim();
+                const isGeneric = !supDetail || supDetail.toLowerCase() === 'payment' || supDetail.toLowerCase() === 'payment sent';
+                return (
+                  <div style={{ fontSize: '0.85rem', color: '#e11d48', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word' }}>
+                    💸 Paid to Supplier{!isGeneric ? ` — ${supDetail}` : ''}
+                  </div>
+                );
+              }
+
+              if (txType === 'investment' || s.isIncome) {
+                const invTitle = s.title || '';
+                return (
+                  <div style={{ fontSize: '0.85rem', color: '#16a34a', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word' }}>
+                    💰 Investment{invTitle ? `: ${invTitle}` : ''}{cleanedNote ? ` — ${cleanedNote}` : ''}
+                  </div>
+                );
+              }
+
+              // Sale or Customer Payment Received
+              const parsedItems = parseSaleItems(s.items);
+              if (parsedItems.length > 0) {
+                const itemsText = parsedItems.map(formatSaleItemLabel).join(', ');
+                return (
+                  <div style={{ fontSize: '0.85rem', color: '#0f766e', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word' }}>
+                    🛒 Sale: {itemsText}
+                  </div>
+                );
+              }
+
+              if (parseFloat(s.net_amount || 0) < 0) {
+                const ref = extractPaymentReference(s.payment_type, selectedLedgerAccount);
+                return (
+                  <div style={{ fontSize: '0.85rem', color: '#d97706', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word' }}>
+                    ↩ Sale Return{ref ? ` — ${ref}` : ''}
+                  </div>
+                );
+              }
+
+              const payRef = extractPaymentReference(s.payment_type, selectedLedgerAccount);
+              if (payRef && payRef.toLowerCase().includes('adjustment')) {
+                return (
+                  <div style={{ fontSize: '0.85rem', color: '#0284c7', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word' }}>
+                    📝 {payRef}
+                  </div>
+                );
+              }
+
               return (
-                <div style={{ fontSize: '0.85rem', color: '#475569' }}>
-                  {s.isTransportFare ? (
-                    <span style={{ fontWeight: 600, color: '#0369a1' }}>🚛 Transport Fare for Stock</span>
-                  ) : text.startsWith('Salary:') ? (
-                    <span style={{ fontWeight: 600, color: '#b45309' }}>💼 Salary Payment</span>
-                  ) : text.startsWith('Rent:') ? (
-                    <span style={{ fontWeight: 600, color: '#7c3aed' }}>🏠 Rent Payment</span>
-                  ) : text.startsWith('Other:') ? (
-                    <span style={{ fontWeight: 600, color: '#475569' }}>💸 Other Expense: {text.replace('Other: ', '')}</span>
-                  ) : text.startsWith('General Expense:') ? (
-                    <span style={{ fontWeight: 600, color: '#db2777' }}>💸 {text}</span>
-                  ) : s.isExpense ? (
-                    <span style={{ fontWeight: 600, color: '#e11d48' }}>💸 Paid to Supplier</span>
-                  ) : s.isIncome ? (
-                    <span style={{ fontWeight: 600, color: '#16a34a' }}>💰 Investment Inflow</span>
-                  ) : (
-                    Array.isArray(s.items) ? (
-                      <span style={{ fontWeight: 600, color: '#0f766e' }}>🛒 Sale: {s.items.map(i => `${i.name} (x${i.quantity})`).join(', ')}</span>
-                    ) : 'Details not available'
-                  )}
+                <div style={{ fontSize: '0.85rem', color: '#0f766e', fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word' }}>
+                  💳 Payment Received{payRef ? ` — ${payRef}` : ''}
                 </div>
               );
             }} />
@@ -1797,85 +2014,104 @@ export default function Accounts() {
               )}
             </div>
 
-            {selectedBill && (selectedBill.net_amount !== undefined || Array.isArray(selectedBill.items)) ? (
-              <>
-                <div style={{ borderBottom: '1px dashed #000', margin: '10px 0' }}></div>
-                <h3 style={{ textAlign: 'center', margin: '5px 0', fontSize: '16px' }}>SALE INVOICE</h3>
+            {(() => {
+              const billItems = parseSaleItems(selectedBill?.items);
+              const isRealSaleInvoice = billItems.length > 0 || (selectedBill?.txType === 'sale' && parseFloat(selectedBill?.net_amount || 0) > 0);
+              const isCustomerPayment = selectedBill?.txType === 'sale' && !isRealSaleInvoice;
+              const extractedRef = extractPaymentReference(selectedBill?.payment_type, selectedLedgerAccount);
+              const slipNote = isCustomerPayment
+                ? extractedRef
+                : (cleanExpenseNote(selectedBill?.notes) || (selectedBill?.txType === 'supplier_payment' ? (selectedBill?.vehicle_number || '') : (selectedBill?.description || '')));
 
-                <div style={{ fontSize: '13px', lineHeight: '1.4' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Bill No</span> <span>: {selectedBill.id}</span></div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Date</span> <span>: {new Date(selectedBill.created_at || selectedBill.date).toLocaleDateString('en-GB')}</span></div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Customer</span> <span>: {selectedBill.customer_name}</span></div>
-                  {selectedBill.customer_phone && <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Phone</span> <span>: {selectedBill.customer_phone}</span></div>}
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Payment</span> <span>: {selectedBill.payment_type}</span></div>
-                </div>
+              if (isRealSaleInvoice) {
+                return (
+                  <>
+                    <div style={{ borderBottom: '1px dashed #000', margin: '10px 0' }}></div>
+                    <h3 style={{ textAlign: 'center', margin: '5px 0', fontSize: '16px' }}>SALE INVOICE</h3>
 
-                <div style={{ borderBottom: '1px dashed #000', margin: '10px 0' }}></div>
+                    <div style={{ fontSize: '13px', lineHeight: '1.4' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Bill No</span> <span>: {selectedBill.id}</span></div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Date</span> <span>: {new Date(selectedBill.created_at || selectedBill.date).toLocaleDateString('en-GB')}</span></div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Customer</span> <span>: {selectedBill.customer_name}</span></div>
+                      {selectedBill.customer_phone && <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Phone</span> <span>: {selectedBill.customer_phone}</span></div>}
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Payment</span> <span>: {selectedBill.payment_type}</span></div>
+                    </div>
 
-                <table style={{ width: '100%', fontSize: '13px', borderCollapse: 'collapse' }}>
-                  <thead>
-                    <tr style={{ textAlign: 'left' }}>
-                      <th style={{ paddingBottom: '5px' }}>DESC</th>
-                      <th style={{ paddingBottom: '5px', textAlign: 'center' }}>QTY</th>
-                      <th style={{ paddingBottom: '5px', textAlign: 'right' }}>AMT</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {Array.isArray(selectedBill.items) && selectedBill.items.map((item, idx) => (
-                      <tr key={idx}>
-                        <td style={{ padding: '4px 0' }}>{item.name}</td>
-                        <td style={{ textAlign: 'center' }}>{item.quantity}</td>
-                        <td style={{ textAlign: 'right' }}>{(item.price * item.quantity).toLocaleString()}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    <div style={{ borderBottom: '1px dashed #000', margin: '10px 0' }}></div>
 
-                <div style={{ borderBottom: '1px dashed #000', margin: '10px 0' }}></div>
+                    <table style={{ width: '100%', fontSize: '13px', borderCollapse: 'collapse' }}>
+                      <thead>
+                        <tr style={{ textAlign: 'left' }}>
+                          <th style={{ paddingBottom: '5px' }}>DESC</th>
+                          <th style={{ paddingBottom: '5px', textAlign: 'center' }}>QTY</th>
+                          <th style={{ paddingBottom: '5px', textAlign: 'right' }}>AMT</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {billItems.map((item, idx) => {
+                          const qty = parseFloat(item.qty ?? item.quantity ?? 0);
+                          const rate = parseFloat(item.price ?? item.rate ?? 0);
+                          const amt = item.subtotal !== undefined ? parseFloat(item.subtotal) : (rate * qty);
+                          return (
+                            <tr key={idx}>
+                              <td style={{ padding: '4px 0' }}>{item.name || item.product_name}</td>
+                              <td style={{ textAlign: 'center' }}>{qty}</td>
+                              <td style={{ textAlign: 'right' }}>{amt.toLocaleString()}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
 
-                <div style={{ fontSize: '14px', fontWeight: 'bold' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                    <span>BILL TOTAL</span>
-                    <span>Rs. {parseFloat(selectedBill.net_amount || 0).toLocaleString()}</span>
+                    <div style={{ borderBottom: '1px dashed #000', margin: '10px 0' }}></div>
+
+                    <div style={{ fontSize: '14px', fontWeight: 'bold' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
+                        <span>BILL TOTAL</span>
+                        <span>Rs. {parseFloat(selectedBill.net_amount || 0).toLocaleString()}</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
+                        <span>PAID NOW</span>
+                        <span>Rs. {parseFloat(selectedBill.paid_amount || 0).toLocaleString()}</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span>REMAINING</span>
+                        <span>Rs. {parseFloat(selectedBill.balance_amount || 0).toLocaleString()}</span>
+                      </div>
+                    </div>
+                  </>
+                );
+              }
+
+              return (
+                <>
+                  <div style={{ borderBottom: '1px dashed #000', margin: '10px 0' }}></div>
+                  <h3 style={{ textAlign: 'center', margin: '5px 0', fontSize: '16px' }}>{isCustomerPayment ? 'PAYMENT RECEIPT' : 'TRANSACTION SLIP'}</h3>
+
+                  <div style={{ fontSize: '13px', lineHeight: '1.4' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Slip No</span> <span>: #{selectedBill?.id || 'N/A'}</span></div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Date</span> <span>: {new Date(selectedBill?.created_at || selectedBill?.purchase_date || selectedBill?.date).toLocaleDateString('en-GB')}</span></div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>{isCustomerPayment ? 'Customer' : 'Description'}</span> <span>: {selectedBill?.customer_name || 'N/A'}</span></div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Payment Method</span> <span>: {selectedBill?.payment_type || selectedBill?.payment_method || 'Cash'}</span></div>
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                    <span>PAID NOW</span>
-                    <span>Rs. {parseFloat(selectedBill.paid_amount || 0).toLocaleString()}</span>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span>REMAINING</span>
-                    <span>Rs. {parseFloat(selectedBill.balance_amount || 0).toLocaleString()}</span>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <>
-                <div style={{ borderBottom: '1px dashed #000', margin: '10px 0' }}></div>
-                <h3 style={{ textAlign: 'center', margin: '5px 0', fontSize: '16px' }}>TRANSACTION SLIP</h3>
 
-                <div style={{ fontSize: '13px', lineHeight: '1.4' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Slip No</span> <span>: #{selectedBill?.id || 'N/A'}</span></div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Date</span> <span>: {new Date(selectedBill?.created_at || selectedBill?.purchase_date || selectedBill?.date).toLocaleDateString('en-GB')}</span></div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Description</span> <span>: {selectedBill?.customer_name || 'N/A'}</span></div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Payment Method</span> <span>: {selectedBill?.payment_type || selectedBill?.payment_method || 'Cash'}</span></div>
-                </div>
+                  <div style={{ borderBottom: '1px dashed #000', margin: '10px 0' }}></div>
 
-                <div style={{ borderBottom: '1px dashed #000', margin: '10px 0' }}></div>
-
-                <div style={{ fontSize: '14px', fontWeight: 'bold', margin: '15px 0' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span>TOTAL AMOUNT</span>
-                    <span>Rs. {parseFloat(selectedBill?.amount || selectedBill?.paid_amount || 0).toLocaleString()}</span>
+                  <div style={{ fontSize: '14px', fontWeight: 'bold', margin: '15px 0' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span>{isCustomerPayment ? 'AMOUNT RECEIVED' : 'TOTAL AMOUNT'}</span>
+                      <span>Rs. {parseFloat(selectedBill?.amount || selectedBill?.paid_amount || 0).toLocaleString()}</span>
+                    </div>
                   </div>
-                </div>
 
-                {(selectedBill?.notes || selectedBill?.description) && (
-                  <div style={{ fontSize: '12px', background: '#f8fafc', padding: '8px', borderRadius: '4px', border: '1px solid #e2e8f0', marginTop: '10px' }}>
-                    <strong>Note:</strong> {selectedBill.notes || selectedBill.description}
-                  </div>
-                )}
-              </>
-            )}
+                  {slipNote && (
+                    <div style={{ fontSize: '12px', background: '#f8fafc', padding: '8px', borderRadius: '4px', border: '1px solid #e2e8f0', marginTop: '10px' }}>
+                      <strong>Details / Note:</strong> {slipNote}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
 
             <div style={{ borderBottom: '1px dashed #000', margin: '10px 0' }}></div>
 
