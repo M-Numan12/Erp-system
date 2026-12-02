@@ -206,7 +206,7 @@ export default function Retail1Billing({ type }) {
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerAddress, setCustomerAddress] = useState('');
-  const [transportType, setTransportType] = useState('');
+  const [transportType, setTransportType] = useState('Rent');
   const [selectedVehicleIds, setSelectedVehicleIds] = useState([]);
   const [supplierVehicleNumber, setSupplierVehicleNumber] = useState("");
   const [viewSale, setViewSale] = useState(null);
@@ -543,7 +543,7 @@ export default function Retail1Billing({ type }) {
     setDelivery(0);
     setSteelLabour(0);
     setPaidAmount(0);
-    setTransportType('');
+    setTransportType('Rent');
     setSelectedVehicleIds([]);
     setSelectedCustomer(null);
     alert("Current bill is now on hold. You can start a new one!");
@@ -560,7 +560,7 @@ export default function Retail1Billing({ type }) {
     setPaidAmount(held.paidAmount);
     setPaymentType(held.paymentType);
     setSelectedBank(held.selectedBank);
-    setTransportType(held.transportType);
+    setTransportType('Rent');
     setSelectedVehicleIds(held.selectedVehicleIds || (held.selectedVehicleId ? [held.selectedVehicleId, ...(held.selectedVehicleId2 ? [held.selectedVehicleId2] : [])] : []));
     setSelectedCustomer(held.selectedCustomer);
 
@@ -675,7 +675,7 @@ export default function Retail1Billing({ type }) {
         customer_name: custName || "Walk-in Customer",
         customer_phone: custPhone,
         customer_address: custAddress,
-        vehicle_type: transportType,
+        vehicle_type: selectedVehicleIds.length > 0 ? (transportType || 'Rent') : '',
         vehicle_id: selectedVehicleIds[0] || null,
         vehicle_id2: selectedVehicleIds[1] || null,
         vehicle_ids: selectedVehicleIds,
@@ -780,7 +780,7 @@ export default function Retail1Billing({ type }) {
         setCustomerPhone('');
         setCustomerAddress('');
         setSelectedCustomer(null);
-        setTransportType('');
+        setTransportType('Rent');
         setSelectedVehicleIds([]);
         setSupplierVehicleNumber('');
         setSelectedBank('');
@@ -1219,17 +1219,10 @@ export default function Retail1Billing({ type }) {
                 </div>
                 {showTransportSection && (
                   <div className="flex flex-column gap-2 mb-2">
-                    <Dropdown value={transportType} options={
-                      activeTab === 'Wholesale' ? [
-                        { label: 'Personal', value: 'Personal' },
-                        { label: 'Rent', value: 'Rent' },
-                        { label: 'Supplier', value: 'Supplier' }
-                      ] : [
-                        { label: 'Personal', value: 'Personal' },
-                        { label: 'Rent', value: 'Rent' }
-                      ]
-                    } onChange={(e) => {
-                      setTransportType(e.value);
+                    <Dropdown value={transportType || 'Rent'} options={[
+                      { label: 'Rent', value: 'Rent' }
+                    ]} onChange={(e) => {
+                      setTransportType(e.value || 'Rent');
                       setSelectedVehicleIds([]);
                       setSupplierVehicleNumber('');
                     }} placeholder="Transport Type" className="w-full" />
@@ -1658,14 +1651,8 @@ export default function Retail1Billing({ type }) {
                     if (s.vehicle_id2) vIds.push(s.vehicle_id2);
                   }
                   setSelectedVehicleIds(Array.isArray(vIds) ? vIds.map(Number) : []);
-                  const matchedVeh = vehicles.find(v => v && String(v.id) === String(vIds[0] || s.vehicle_id));
-                  setTransportType(s.vehicle_type || (matchedVeh ? matchedVeh.ownership_type : ''));
-                  if (s.vehicle_type === 'Supplier') {
-                    setSupplierVehicleNumber(s.vehicle_number || '');
-                    setSelectedVehicleIds([]);
-                  } else {
-                    setSupplierVehicleNumber('');
-                  }
+                  setTransportType('Rent');
+                  setSupplierVehicleNumber('');
                   setEditId(s.id);
                   setView('POS');
                 } : null}
@@ -2336,8 +2323,7 @@ export default function Retail1Billing({ type }) {
                     <div className="flex justify-content-between align-items-center mb-2">
                       <label className="font-bold text-xs">Return Vehicle</label>
                       <div className="flex gap-1" style={{ background: '#dbeafe', padding: '2px', borderRadius: '4px' }}>
-                        <button type="button" onClick={() => { setReturnVehicleType('Rent'); setReturnVehicleId(''); }} className={`p-1 px-2 border-round text-xs border-none cursor-pointer ${returnVehicleType === 'Rent' ? 'bg-white shadow-1 font-bold text-blue-700' : 'bg-transparent text-blue-500'}`}>Rent</button>
-                        <button type="button" onClick={() => { setReturnVehicleType('Personal'); setReturnVehicleId(''); }} className={`p-1 px-2 border-round text-xs border-none cursor-pointer ${returnVehicleType === 'Personal' ? 'bg-white shadow-1 font-bold text-blue-700' : 'bg-transparent text-blue-500'}`}>Personal</button>
+                        <button type="button" onClick={() => { setReturnVehicleType('Rent'); setReturnVehicleId(''); }} className="p-1 px-2 border-round text-xs border-none cursor-pointer bg-white shadow-1 font-bold text-blue-700">Rent</button>
                       </div>
                     </div>
                     <div className="grid">
