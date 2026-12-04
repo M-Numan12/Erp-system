@@ -81,7 +81,7 @@ export const checkCustomerOverdue = (customer) => {
 const emptyForm = {
   name: "",
   phone: "",
-  email: "",
+  cnic: "",
   address: "",
   balance: "0",
 };
@@ -387,7 +387,7 @@ export default function Customers({ type }) {
     setForm({
       name: rec.name,
       phone: rec.phone || "",
-      email: rec.email || "",
+      cnic: rec.cnic || "",
       address: rec.address || "",
       balance: rec.balance,
     });
@@ -664,7 +664,10 @@ export default function Customers({ type }) {
 
   const filtered = records.filter((r) => {
     // 1. Search Query Match
-    const matchesSearch = r.name.toLowerCase().includes(search.toLowerCase()) || (r.phone || "").includes(search);
+    const matchesSearch =
+      r.name.toLowerCase().includes(search.toLowerCase()) ||
+      (r.phone || "").includes(search) ||
+      (r.cnic || "").toLowerCase().includes(search.toLowerCase());
     if (!matchesSearch) return false;
 
     // 2. Balance Filter (1 Lack/50k/Debtors/Creditors/Zero)
@@ -790,7 +793,7 @@ export default function Customers({ type }) {
         <div className="pos-table-actions" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '15px', flexWrap: 'wrap', marginBottom: '20px' }}>
           <div className="search-bar" style={{ flex: '1', minWidth: '250px' }}>
             <Search size={18} />
-            <input type="text" placeholder="Search by name or phone..." value={search} onChange={(e) => setSearch(e.target.value)} />
+            <input type="text" placeholder="Search by name, phone, or CNIC..." value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
           
           <div style={{ display: 'flex', gap: '15px', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -866,7 +869,7 @@ export default function Customers({ type }) {
             <Column header="Contact Details" body={(rec) => (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem', fontWeight: '600', color: '#334155' }}><Phone size={12} /> {rec.phone || "—"}</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', color: '#64748b' }}><Mail size={12} /> {rec.email || "—"}</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', color: '#64748b' }}><CreditCard size={12} /> {rec.cnic || "—"}</div>
               </div>
             )} />
 
@@ -914,6 +917,7 @@ export default function Customers({ type }) {
               <th style={{ padding: '8px', textAlign: 'left', border: '1px solid #cbd5e1', fontWeight: 'bold' }}>ID</th>
               <th style={{ padding: '8px', textAlign: 'left', border: '1px solid #cbd5e1', fontWeight: 'bold' }}>Customer Name</th>
               <th style={{ padding: '8px', textAlign: 'left', border: '1px solid #cbd5e1', fontWeight: 'bold' }}>Phone</th>
+              <th style={{ padding: '8px', textAlign: 'left', border: '1px solid #cbd5e1', fontWeight: 'bold' }}>CNIC</th>
               <th style={{ padding: '8px', textAlign: 'left', border: '1px solid #cbd5e1', fontWeight: 'bold' }}>Location</th>
               <th style={{ padding: '8px', textAlign: 'right', border: '1px solid #cbd5e1', fontWeight: 'bold' }}>Balance</th>
             </tr>
@@ -938,6 +942,7 @@ export default function Customers({ type }) {
                     ) : null; })()}
                   </td>
                   <td style={{ padding: '8px', border: '1px solid #cbd5e1' }}>{rec.phone || '—'}</td>
+                  <td style={{ padding: '8px', border: '1px solid #cbd5e1' }}>{rec.cnic || '—'}</td>
                   <td style={{ padding: '8px', border: '1px solid #cbd5e1' }}>{rec.address || '—'}</td>
                   <td style={{ padding: '8px', border: '1px solid #cbd5e1', textAlign: 'right', fontWeight: 'bold', color: bal > 0 ? '#b91c1c' : bal < 0 ? '#15803d' : '#64748b' }}>
                     {balStr}
@@ -982,11 +987,11 @@ export default function Customers({ type }) {
                   </div>
                 </div>
                 <div className="form-group">
-                  <label>Email Address</label>
+                  <label>CNIC Number</label>
                   <div className="input-wrapper">
-                    <Mail size={18} />
-                    <input type="email" value={form.email} placeholder="e.g. ali@example.com"
-                      onChange={(e) => setForm({ ...form, email: e.target.value })} />
+                    <CreditCard size={18} />
+                    <input type="text" value={form.cnic} placeholder="e.g. 35202-1234567-1" maxLength={15}
+                      onChange={(e) => setForm({ ...form, cnic: e.target.value })} />
                   </div>
                 </div>
                 <div className="form-group">
@@ -1065,7 +1070,17 @@ export default function Customers({ type }) {
               <div className="modal-header no-print">
                 <div className="header-info" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                   <UsersIcon size={24} color="#3b82f6" />
-                  <h3>Customer Ledger: {selectedCustomer.name}</h3>
+                  <div>
+                    <h3 style={{ margin: 0 }}>Customer Ledger: {selectedCustomer.name}</h3>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '14px', marginTop: '4px', fontSize: '0.82rem', color: '#64748b', flexWrap: 'wrap' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        <Phone size={13} /> <strong>Phone:</strong> {selectedCustomer.phone || '—'}
+                      </span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        <CreditCard size={13} /> <strong>CNIC:</strong> {selectedCustomer.cnic || '—'}
+                      </span>
+                    </div>
+                  </div>
                 </div>
                 <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
                   <button className="btn-secondary" onClick={() => window.print()} style={{ padding: '6px 12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -1116,8 +1131,14 @@ export default function Customers({ type }) {
                     </>
                   )}
                   <p style={{ margin: '10px 0 5px 0', borderTop: '1px dashed #cbd5e1', paddingTop: '5px' }}>Customer Financial Ledger Report</p>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '15px', fontSize: '14px' }}>
-                    <span><strong>Customer:</strong> {selectedCustomer.name}</span>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginTop: '15px', fontSize: '14px', textAlign: 'left' }}>
+                    <div>
+                      <div><strong>Customer:</strong> {selectedCustomer.name}</div>
+                      <div style={{ fontSize: '12px', marginTop: '3px' }}>
+                        <span><strong>Phone:</strong> {selectedCustomer.phone || '—'}</span>
+                        <span style={{ marginLeft: '14px' }}><strong>CNIC:</strong> {selectedCustomer.cnic || '—'}</span>
+                      </div>
+                    </div>
                     <span><strong>Period:</strong> {ledgerFilter === 'all' ? 'All Time' : `${ledgerFrom} to ${ledgerTo}`}</span>
                     <span><strong>Date:</strong> {new Date().toLocaleDateString('en-GB')}</span>
                   </div>

@@ -1897,7 +1897,17 @@ export default function Retail3Billing({ type }) {
             <div className="modal-header no-print">
               <div className="header-info" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                 <FileText size={24} color="#3b82f6" />
-                <h3>Customer Ledger: {selectedCustForLedger.name}</h3>
+                <div>
+                  <h3 style={{ margin: 0 }}>Customer Ledger: {selectedCustForLedger.name}</h3>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px', marginTop: '4px', fontSize: '0.82rem', color: '#64748b', flexWrap: 'wrap' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                      <Phone size={13} /> <strong>Phone:</strong> {selectedCustForLedger.phone || '—'}
+                    </span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                      <CreditCard size={13} /> <strong>CNIC:</strong> {selectedCustForLedger.cnic || '—'}
+                    </span>
+                  </div>
+                </div>
               </div>
               <div style={{ display: 'flex', gap: '10px' }}>
                 <button className="btn-secondary" onClick={() => window.print()} style={{ padding: '6px 12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -1939,8 +1949,14 @@ export default function Retail3Billing({ type }) {
                   </>
                 )}
                 <p style={{ margin: '10px 0 5px 0', borderTop: '1px dashed #cbd5e1', paddingTop: '5px' }}>Customer Sales Ledger Report</p>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '15px', fontSize: '14px' }}>
-                  <span><strong>Customer:</strong> {selectedCustForLedger.name}</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginTop: '15px', fontSize: '14px', textAlign: 'left' }}>
+                  <div>
+                    <div><strong>Customer:</strong> {selectedCustForLedger.name}</div>
+                    <div style={{ fontSize: '12px', marginTop: '3px' }}>
+                      <span><strong>Phone:</strong> {selectedCustForLedger.phone || '—'}</span>
+                      <span style={{ marginLeft: '14px' }}><strong>CNIC:</strong> {selectedCustForLedger.cnic || '—'}</span>
+                    </div>
+                  </div>
                   <span><strong>Period:</strong> {ledgerFilter === 'all' ? 'All Time' : `${formatInputDate(ledgerFrom)} to ${formatInputDate(ledgerTo)}`}</span>
                   <span><strong>Date:</strong> {formatDate(new Date())}</span>
                 </div>

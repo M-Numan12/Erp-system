@@ -84,6 +84,7 @@ async function syncDatabaseSchema() {
     `ALTER TABLE customers ADD COLUMN IF NOT EXISTS balance DECIMAL(12, 2) DEFAULT 0;`,
     `ALTER TABLE customers ADD COLUMN IF NOT EXISTS user_id INTEGER;`,
     `ALTER TABLE customers ADD COLUMN IF NOT EXISTS module_type VARCHAR(100) DEFAULT 'Wholesale';`,
+    `ALTER TABLE customers ADD COLUMN IF NOT EXISTS cnic VARCHAR(50);`,
 
     // --- 7. SALES ---
     `ALTER TABLE sales ADD COLUMN IF NOT EXISTS labour_group VARCHAR(100);`,
