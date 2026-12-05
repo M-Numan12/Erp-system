@@ -134,9 +134,9 @@ export default function Customers({ type }) {
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [ledgerData, setLedgerData] = useState([]);
   const todayStr = new Date().toLocaleDateString('en-CA');
-  const [ledgerFrom, setLedgerFrom] = useState("");
-  const [ledgerTo, setLedgerTo] = useState("");
-  const [ledgerFilter, setLedgerFilter] = useState("all");
+  const [ledgerFrom, setLedgerFrom] = useState(todayStr);
+  const [ledgerTo, setLedgerTo] = useState(todayStr);
+  const [ledgerFilter, setLedgerFilter] = useState("today");
   const [ledgerSearch, setLedgerSearch] = useState("");
   const liveBalance = useMemo(() => {
     const bal = parseFloat(selectedCustomer?.balance);
@@ -395,7 +395,7 @@ export default function Customers({ type }) {
     setShowModal(true);
   };
 
-  const openLedger = async (customer, filter = "all") => {
+  const openLedger = async (customer, filter = "today") => {
     const todayDate = new Date().toLocaleDateString('en-CA');
     setSelectedCustomer(customer);
     setLedgerFilter(filter);
@@ -419,6 +419,7 @@ export default function Customers({ type }) {
       setLedgerData(cachedLedger);
       setLoading(false);
     } else {
+      setLedgerData([]);
       setLoading(true);
     }
 
@@ -1247,11 +1248,11 @@ export default function Customers({ type }) {
                 <div className="profit-filter-bar" style={{ marginBottom: '20px', padding: '10px', background: '#f8fafc', borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                   <span className="filter-label" style={{ fontWeight: 600, color: '#64748b' }}>📅 Period:</span>
                   {[
-                    { key: 'all', label: 'All Time' },
                     { key: 'today', label: 'Today' },
                     { key: 'yesterday', label: 'Yesterday' },
                     { key: 'week', label: '7 Days' },
                     { key: 'month', label: 'Month' },
+                    { key: 'all', label: 'All Time' },
                     { key: 'custom', label: 'Custom' },
                   ].map(f => (
                     <button key={f.key} onClick={() => applyLedgerFilter(f.key)}
