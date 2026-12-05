@@ -868,11 +868,16 @@ export default function Customers({ type }) {
             }} sortable />
 
             <Column header="Contact Details" body={(rec) => (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem', fontWeight: '600', color: '#334155' }}><Phone size={12} /> {rec.phone || "—"}</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', color: '#64748b' }}><CreditCard size={12} /> {rec.cnic || "—"}</div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem', fontWeight: '600', color: '#334155' }}>
+                <Phone size={12} /> {rec.phone || "—"}
               </div>
             )} />
+
+            <Column field="cnic" header="CNIC" body={(rec) => (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem', fontWeight: '600', color: '#475569' }}>
+                <CreditCard size={13} /> {rec.cnic || "—"}
+              </div>
+            )} sortable />
 
             <Column header="Location" body={(rec) => (
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem', color: '#475569' }}><MapPin size={12} /> {rec.address || "—"}</div>
